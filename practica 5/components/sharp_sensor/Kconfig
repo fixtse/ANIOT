@@ -1,0 +1,10 @@
+menu "Sensor de distancia Sharp"
+
+config SHARP_ADC_SAMPLES
+    int "N - Lecturas ADC por medida"
+    range 1 256
+    default 16
+    help
+        Numero de lecturas ADC que se promedian cada segundo.
+
+endmenu

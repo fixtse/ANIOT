@@ -1,0 +1,9 @@
+# Archivos generados por ESP-IDF
+/build/
+/managed_components/
+/sdkconfig.old
+
+# Cachés y ajustes locales del editor
+/.cache/
+/.vscode/
+/compile_commands.json
