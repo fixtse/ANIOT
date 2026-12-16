@@ -10,25 +10,42 @@ Grupo 7 · Arquitectura del Nodo IoT · Máster en Internet de las Cosas · UCM
 
 ---
 
-## Siete prácticas para comparar cinco capas
+## ¿Qué comparamos en el mismo ESP32?
 
-| Capa | Laboratorios | Pregunta de la demostración |
+**Espressif** integra el núcleo FreeRTOS con los controladores y las herramientas de ESP-IDF. **Zephyr** reúne su propio núcleo, controladores y herramientas para distintas familias de placas.
+
+| Bloque funcional | Prácticas | Pregunta |
 |---|---|---|
-| Entorno | P1 · GPIO | ¿Dónde se eligen el pin y la polaridad? |
-| Concurrencia | P2 · Temporizador y P3 · Cola | ¿Qué pasa si el consumidor se retrasa? |
-| Adquisición | P4 · I²C y P5 · ADC | ¿Qué calcula la aplicación y qué resuelve el controlador? |
-| Consumo | P6 · Reposo | ¿El programa continúa o vuelve a arrancar? |
-| Actualización | P7 · OTA | ¿Cómo vuelve el nodo a una versión funcional? |
+| 1. Entorno y depuración | P1 | ¿Cómo se configura y se prueba la placa? |
+| 2. Concurrencia y temporizadores | P2 y P3 | ¿Cuándo se mide y quién recibe el dato? |
+| 3. Buses y sensores | P4 y P5 | ¿Cómo se obtiene una magnitud física? |
+| 4. Consumo energético | P6 | ¿Qué conserva el nodo al dormir? |
+| 5. Actualizaciones OTA | P7 | ¿Cómo se recupera si falla una versión? |
 
-Cada extracto enlaza al archivo original e indica las líneas seleccionadas.
+Los [14 proyectos](proyectos/README.md) compilaron para ESP32 clásico con ESP-IDF 5.4.2 y Zephyr 4.2.0. Queda pendiente su validación en placa.
 
-Los [14 proyectos](proyectos/README.md) compilaron para ESP32 clásico con ESP-IDF 5.4.2 y Zephyr 4.2.0. Las pruebas físicas siguen pendientes.
-
-<!-- Notas: Comparamos el SDK completo de Espressif, que integra FreeRTOS, con Zephyr y sus subsistemas. En cada pareja se muestran líneas seleccionadas con un enlace al archivo. Las prácticas son aplicaciones independientes. -->
+<!-- Notas: Los cinco bloques describen funciones del nodo. P1 a P7 identifican laboratorios independientes, cada uno con dos implementaciones. Los extractos muestran líneas seleccionadas del archivo enlazado y omiten el resto. -->
 
 ---
 
-## 1 · Del proyecto al primer punto de ruptura
+## Bloque 1. Entorno y depuración
+
+**P1 · ¿Cómo hacemos parpadear el mismo LED en las dos plataformas?**
+
+El primer paso consiste en identificar la placa, compilar el firmware y comprobar que el programa controla el pin correcto.
+
+- **ESP-IDF** selecciona el chip ESP32. En P1, el programa indica directamente qué pin debe activar.
+- **Zephyr** selecciona una placa y un núcleo. Devicetree describe dónde está conectado el LED y el programa lo busca por su nombre.
+
+**Prueba en placa.** El LED de GPIO25 debe cambiar de estado cada 500 ms. Si la consola cambia y el LED permanece apagado, conviene revisar el pin, la polaridad y el cableado.
+
+<!-- Notas: GPIO es un pin digital de propósito general. Ambos entornos usan CMake y Kconfig. Kconfig decide qué funciones incluir. En Zephyr, Devicetree describe el hardware y un overlay adapta la descripción al montaje. -->
+
+---
+
+## Del proyecto al primer punto de ruptura
+
+**Bloque 1 · Entorno y depuración · P1**
 
 | Paso | Espressif · ESP-IDF | Zephyr |
 |---|---|---|
@@ -37,13 +54,15 @@ Los [14 proyectos](proyectos/README.md) compilaron para ESP32 clásico con ESP-I
 | Compilar y grabar | `idf.py build flash monitor` | `west build` y `west flash`. Abrir una consola serie |
 | Depurar | `idf.py openocd` y `idf.py gdb` en otra terminal | `west debug` con el adaptador y el controlador de depuración configurados |
 
-**Prueba común.** Detener la ejecución en `app_main()` o `main()`, inspeccionar una variable y continuar hasta la primera lectura.
+**Prueba común.** Detener la ejecución en `app_main()` o `main()`, inspeccionar una variable y seguir el cambio de `on` en el bucle del LED.
 
 <!-- Notas: La DevKitC es un ejemplo de destino, no una identificación de la placa del grupo. ESP-IDF selecciona el chip. Zephyr concreta placa, SoC y núcleo. En ambos casos hay que verificar la sonda JTAG, el cableado, el OpenOCD compatible con Espressif y el ELF de la compilación. La consola serie por sí sola no permite detener la CPU. -->
 
 ---
 
-## 1 · P1 · El mismo LED en GPIO25
+## El mismo LED en GPIO25
+
+**Bloque 1 · Entorno y depuración · P1**
 
 Las dos aplicaciones alternan el LED externo cada 500 ms y escriben su estado en la consola.
 
@@ -66,13 +85,30 @@ if (gpio_pin_set_dt(&led, on)) {
 k_msleep(500);
 ```
 
-ESP-IDF escribe un nivel en un pin concreto. Zephyr escribe un estado lógico y toma el pin y la polaridad del [overlay de P1](proyectos/p1_gpio/zephyr/app.overlay#L5).
+**Conclusión del bloque.** ESP-IDF escribe un nivel en un pin concreto. Zephyr escribe un estado lógico y toma el pin y la polaridad del [overlay de P1](proyectos/p1_gpio/zephyr/app.overlay#L5).
 
 <!-- Notas: Mostrar GPIO_ACTIVE_HIGH en el overlay. Si el LED pasa a ser activo en bajo, se cambia esa propiedad. En esta versión de ESP-IDF habría que invertir el nivel en C. Abrir el bucle y observar on en el depurador. -->
 
 ---
 
-## 2 · P2 · ¿Cómo se cuentan los vencimientos?
+## Bloque 2. Concurrencia y temporizadores
+
+**P2 y P3 · ¿Qué pasa si el nodo produce datos más rápido de lo que puede procesarlos?**
+
+Un temporizador indica que ha llegado el momento de trabajar. Una tarea o hilo realiza el trabajo. Una cola conserva los resultados hasta que otra tarea pueda recogerlos.
+
+- **P2 cuenta avisos.** Si pasan tres periodos, el consumidor puede averiguar cuántos vencimientos se acumularon.
+- **P3 guarda medidas.** Si llegan tres lecturas, el consumidor necesita recuperar tres pares de temperatura y humedad.
+
+**Diferencia clave.** ESP-IDF combina un temporizador de Espressif con notificaciones de FreeRTOS. En Zephyr el propio temporizador mantiene el contador.
+
+<!-- Notas: P2 y P3 son programas separados. P2 permite estudiar el tiempo sin conectar un sensor. P3 añade el SHTC3 y separa el productor del consumidor. En este bloque se explica el transporte de la muestra. El siguiente explica cómo se obtiene. -->
+
+---
+
+## ¿Cómo se cuentan los vencimientos?
+
+**Bloque 2 · Concurrencia y temporizadores · P2**
 
 Los dos relojes vencen cada segundo. El consumidor imprime el número de avisos y el intervalo entre despertares.
 
@@ -98,7 +134,26 @@ ESP-IDF usa una función que notifica a la tarea. Zephyr deja que el temporizado
 
 ---
 
-## 2 · P3 · ¿Qué ocurre con la sexta muestra?
+## Hilos, prioridades y memoria
+
+**Bloque 2 · Concurrencia y temporizadores · P3**
+
+| Decisión | ESP-IDF con FreeRTOS | Zephyr |
+|---|---|---|
+| Crear el productor | P3 llama a `xTaskCreate` con 3072 bytes de pila y prioridad 5 | `K_THREAD_DEFINE` o `k_thread_create` con pila y objeto de hilo |
+| Asignar prioridad | Un número mayor tiene preferencia | Un valor menor tiene preferencia. Los valores negativos corresponden a hilos cooperativos |
+| Reservar memoria | P3 crea la cola dinámicamente. Existe `xQueueCreateStatic` | `K_MSGQ_DEFINE` reserva la cola al compilar. También existe asignación dinámica |
+| Proteger datos | Mutex de FreeRTOS o sección crítica breve | `k_mutex` entre hilos o protección apta para interrupciones |
+
+**Criterio de migración.** Conservar el orden de ejecución que necesita la aplicación y comprobar el margen de pila bajo carga.
+
+<!-- Notas: Copiar la prioridad 5 puede invertir el orden relativo entre productor y consumidor. La pila de xTaskCreate en ESP-IDF se expresa en bytes. En Zephyr pueden intervenir alineación y protección de memoria. Una espera de E/S no debe prolongar una sección crítica. -->
+
+---
+
+## ¿Qué ocurre con la sexta muestra?
+
+**Bloque 2 · Concurrencia y temporizadores · P3**
 
 Las dos colas guardan cinco copias de la misma estructura de temperatura y humedad.
 
@@ -126,22 +181,9 @@ ESP-IDF reserva la cola al ejecutar `xQueueCreate`. Zephyr la reserva al compila
 
 ---
 
-## 2 · P3 · Hilos, prioridades y memoria
+## El tiempo de lectura se suma a la espera
 
-| Decisión | ESP-IDF con FreeRTOS | Zephyr |
-|---|---|---|
-| Crear el productor | P3 llama a `xTaskCreate` con 3072 bytes de pila y prioridad 5 | `K_THREAD_DEFINE` o `k_thread_create` con pila y objeto de hilo |
-| Asignar prioridad | Un número mayor tiene preferencia | Un valor menor tiene preferencia. Los valores negativos corresponden a hilos cooperativos |
-| Reservar memoria | P3 crea la cola dinámicamente. Existe `xQueueCreateStatic` | `K_MSGQ_DEFINE` reserva la cola al compilar. También existe asignación dinámica |
-| Proteger datos | Mutex de FreeRTOS o sección crítica breve | `k_mutex` entre hilos o protección apta para interrupciones |
-
-**Criterio de migración.** Conservar el orden de ejecución que necesita la aplicación y comprobar el margen de pila bajo carga.
-
-<!-- Notas: Copiar la prioridad 5 puede invertir el orden relativo entre productor y consumidor. La pila de xTaskCreate en ESP-IDF se expresa en bytes. En Zephyr pueden intervenir alineación y protección de memoria. Una espera de E/S no debe prolongar una sección crítica. -->
-
----
-
-## 2 · P3 · El tiempo de lectura se suma a la espera
+**Bloque 2 · Concurrencia y temporizadores · P3**
 
 Ambos productores esperan dos segundos después de intentar entregar la muestra del SHTC3.
 
@@ -171,47 +213,42 @@ Si leer y enviar lleva 80 ms, los inicios serían 0,00 s, 2,08 s y 4,16 s. Un te
 
 ---
 
-## 2 · P5 · ¿Dónde se ejecuta la lectura del ADC?
+## ¿Qué se conserva cuando el consumidor se retrasa?
 
-Cada segundo se inicia una ráfaga de 16 lecturas. El contexto del temporizador determina dónde se puede realizar ese trabajo.
+**Bloque 2 · Concurrencia y temporizadores · P2 y P3**
 
-**ESP-IDF** · [P5 / sharp_sensor.c · L96–97, 117](proyectos/p5_adc/espidf/components/sharp_sensor/sharp_sensor.c#L96)
-
-```c
-.callback = sample_sensor,
-.dispatch_method = ESP_TIMER_TASK,
-ESP_RETURN_ON_ERROR(esp_timer_start_periodic(timer, SAMPLE_PERIOD_US),
-```
-
-**Zephyr** · [P5 / main.c · L6, 33, 35](proyectos/p5_adc/zephyr/src/main.c#L6)
-
-```c
-static void notify(struct k_timer *timer) { k_sem_give(&pending); }
-k_sem_take(&pending, K_FOREVER);
-int rc = measure(&mv);
-```
-
-En ESP-IDF, `sample_sensor` se ejecuta en la tarea de temporizadores. En Zephyr, el vencimiento ocurre en interrupción y el semáforo despierta al hilo que mide.
-
-<!-- Notas: La línea 5 de Zephyr limita el semáforo a un aviso pendiente. Varias señales pueden agruparse. Contrastar con P2, donde el hilo consulta el número de vencimientos. Una lectura larga en la tarea compartida de ESP-IDF puede retrasar otros temporizadores. -->
-
----
-
-## 2 · P2, P3 y P5 · ¿Qué recibe el consumidor?
-
-| Laboratorio | ESP-IDF | Zephyr |
+| Ensayo propuesto | ESP-IDF | Zephyr |
 |---|---|---|
-| P2 · Vencimientos | La notificación de tarea acumula avisos | El temporizador cuenta sus vencimientos |
-| P3 · Muestras | La cola copia temperatura y humedad | La cola copia la misma estructura |
-| P5 · Distancia | El componente guarda el último resultado y publica un evento sin datos | El semáforo avisa antes de medir. El hilo lee el ADC y muestra el resultado |
+| P2 · Retrasar la consulta del reloj | La tarea recupera el número de notificaciones | El hilo recupera el número de vencimientos |
+| P3 · Retrasar el primer consumo 15 s | La sexta muestra espera en el productor al llenarse la cola | El productor también se bloquea hasta que quede espacio |
 
-**La posición del aviso cambia en P5.** En [ESP-IDF](proyectos/p5_adc/espidf/components/sharp_sensor/sharp_sensor.c#L63) significa «hay una medida disponible». En [Zephyr](proyectos/p5_adc/zephyr/src/main.c#L33) significa «toca medir».
+**Conclusión del bloque.** Un contador permite saber cuántas veces venció el reloj. Para recuperar los valores de cada lectura hace falta almacenar las muestras. En ambos laboratorios, una cola llena puede retrasar la siguiente adquisición.
 
-<!-- Notas: En P5 de ESP-IDF una sección crítica protege el último resultado. Un lector lento podría consultar dos veces el mismo valor. En Zephyr el semáforo binario puede agrupar vencimientos. Si hay que conservar todas las lecturas, la cola de P3 es más apropiada. -->
+<!-- Notas: El ensayo de P3 supone lecturas correctas y un consumidor detenido mientras el productor sigue activo. El productor no descarta la sexta muestra, pero ya no puede iniciar otra medida mientras espera. -->
 
 ---
 
-## 3 · P4 · El SHTC3 usa la misma dirección I²C
+## Bloque 3. Buses serie y adquisición de sensores
+
+**P4 y P5 · ¿Cómo se convierte una señal en una medida útil?**
+
+El nodo recibe dos tipos de entrada. La diferencia determina qué trabajo realiza el controlador y qué cálculos corresponden a la aplicación.
+
+| | P4 · Sensor digital SHTC3 | P5 · Sensor analógico Sharp |
+|---|---|---|
+| Entrada | Bytes recibidos por el bus I²C | Tensión en GPIO34 |
+| Procesamiento | Interpretar y validar la respuesta | Digitalizar, promediar y convertir a milivoltios |
+| Resultado | Temperatura y humedad | Distancia estimada en centímetros |
+
+**Al migrar**, Zephyr puede asumir el protocolo del SHTC3 mediante su controlador. La curva que convierte milivoltios en distancia sigue siendo responsabilidad de la aplicación.
+
+<!-- Notas: I²C comunica varios dispositivos mediante dos líneas. Un ADC es un conversor analógico-digital. El SHTC3 ya proporciona datos digitales. El Sharp entrega una tensión que el ESP32 debe interpretar. -->
+
+---
+
+## El SHTC3 usa la misma dirección I²C
+
+**Bloque 3 · Buses y sensores · P4**
 
 Los dos laboratorios usan el bus I²C a 100 kHz, SDA en GPIO21, SCL en GPIO22 y la dirección de siete bits 0x70.
 
@@ -237,7 +274,9 @@ ESP-IDF configura bus y dispositivo en C. Zephyr hereda los pines y la frecuenci
 
 ---
 
-## 3 · P4 · Una adquisición entrega dos magnitudes
+## Una adquisición entrega dos magnitudes
+
+**Bloque 3 · Buses y sensores · P4**
 
 El sensor devuelve temperatura y humedad juntas. Las dos aplicaciones descartan una lectura si se produce un error.
 
@@ -263,7 +302,40 @@ El componente de Espressif envía el comando, recibe seis bytes y comprueba dos 
 
 ---
 
-## 3 · P5 · De GPIO34 a milivoltios
+## ¿Dónde se ejecuta la lectura del ADC?
+
+**Bloque 3 · Buses y sensores · P5**
+
+Cada segundo se inicia una ráfaga de 16 lecturas. El contexto del temporizador determina dónde se puede realizar ese trabajo.
+
+**ESP-IDF** · [P5 / sharp_sensor.c · L96–97, 117–118](proyectos/p5_adc/espidf/components/sharp_sensor/sharp_sensor.c#L96)
+
+```c
+.callback = sample_sensor,
+.dispatch_method = ESP_TIMER_TASK,
+ESP_RETURN_ON_ERROR(esp_timer_start_periodic(timer, SAMPLE_PERIOD_US),
+                    TAG, "Error al arrancar el temporizador de muestreo");
+```
+
+**Zephyr** · [P5 / main.c · L6, 33, 35](proyectos/p5_adc/zephyr/src/main.c#L6)
+
+```c
+static void notify(struct k_timer *timer) { k_sem_give(&pending); }
+k_sem_take(&pending, K_FOREVER);
+int rc = measure(&mv);
+```
+
+En ESP-IDF, `sample_sensor` se ejecuta en la tarea de temporizadores. En Zephyr, el vencimiento ocurre en interrupción y el semáforo despierta al hilo que mide.
+
+**El aviso cambia de significado.** En [ESP-IDF](proyectos/p5_adc/espidf/components/sharp_sensor/sharp_sensor.c#L63) el evento indica que la medida ya está disponible. En Zephyr el semáforo indica que toca medir.
+
+<!-- Notas: La línea 5 de Zephyr limita el semáforo a un aviso pendiente. Varias señales pueden agruparse. Contrastar con P2, donde el hilo consulta el número de vencimientos. Una lectura larga en la tarea compartida de ESP-IDF puede retrasar otros temporizadores. -->
+
+---
+
+## De GPIO34 a milivoltios
+
+**Bloque 3 · Buses y sensores · P5**
 
 Ambos programas promedian 16 lecturas del canal 6 de ADC1 y redondean antes de convertir la media a milivoltios.
 
@@ -289,7 +361,9 @@ ESP-IDF pasa un objeto de calibración explícito. Zephyr combina la especificac
 
 ---
 
-## 3 · P5 · ¿Qué distancia corresponde a 762,5 mV?
+## ¿Qué distancia corresponde a 762,5 mV?
+
+**Bloque 3 · Buses y sensores · P5**
 
 Los dos puntos del componente Sharp son **200 mV a 30 cm** y **1325 mV a 4 cm**. El punto medio de tensión permite detectar una migración incorrecta.
 
@@ -298,13 +372,60 @@ Los dos puntos del componente Sharp son **200 mV a 30 cm** y **1325 mV a 4 cm**.
 | Interpolación directa en centímetros | (30 + 4) / 2 = 17 cm |
 | Interpolación de P5 sobre 1/distancia | 1 / (0,5 / 30 + 0,5 / 4) ≈ **7,06 cm** |
 
-Por debajo de 200 mV o por encima de 1325 mV, P5 indica una lectura fuera de rango. La versión de Zephyr debe conservar ese comportamiento.
+Por debajo de 200 mV o por encima de 1325 mV, P5 indica una lectura fuera de rango. Ambas implementaciones comprueban esos límites.
+
+**Conclusión del bloque.** El protocolo del sensor digital cambia de lugar. La fórmula del Sharp se conserva en [ESP-IDF](proyectos/p5_adc/espidf/components/sharp_sensor/sharp_sensor.c#L48) y [Zephyr](proyectos/p5_adc/zephyr/src/main.c#L39).
 
 <!-- Notas: Es una prueba matemática con valores del componente, no una medida física. La rutina real recibe mV enteros, por lo que se pueden probar 762 y 763 mV. Añadir 199, 200, 1325 y 1326 mV para verificar ambos extremos. El modelo de dos puntos también debe contrastarse con distancias reales. -->
 
 ---
 
-## 4 · P6 · El sueño profundo reinicia el programa
+## Bloque 4. Modos de consumo
+
+**P6 · ¿Conviene continuar el programa o arrancar de nuevo?**
+
+Durante la espera entre dos medidas, el nodo puede reducir su actividad. El coste de volver a trabajar depende del modo elegido.
+
+| Modo | Al despertar | Señal que buscamos en la consola |
+|---|---|---|
+| Sueño ligero | La ejecución continúa y conserva las variables | El contador de reanudaciones aumenta |
+| Sueño profundo | El programa vuelve a arrancar | Se repite el mensaje de inicio y aparece la causa de despertar |
+
+**ESP-IDF** permite solicitar el sueño ligero directamente. **Zephyr** deja que su política de energía elija el estado cuando los hilos están bloqueados.
+
+<!-- Notas: P6 programa el despertar a los cinco segundos. Ejecutar por separado las variantes ligera y profunda. La consola permite observar continuidad o reinicio. Para cuantificar el ahorro hace falta un instrumento de medida. -->
+
+---
+
+## El sueño ligero conserva el contador
+
+**Bloque 4 · Consumo energético · P6**
+
+La variante ligera permite observar las reanudaciones sin volver a iniciar el programa.
+
+**ESP-IDF** · [P6 / main.c · L14–15](proyectos/p6_consumo/espidf/main/main.c#L14)
+
+```c
+ESP_ERROR_CHECK(esp_light_sleep_start());
+printf("Reanudación %u, causa=%d\n", i, esp_sleep_get_wakeup_cause());
+```
+
+**Zephyr** · [P6 / main.c · L16–17](proyectos/p6_consumo/zephyr/src/main.c#L16)
+
+```c
+k_sleep(K_SECONDS(5));
+printk("Reanudación %u, causa=%d\n", i, esp_sleep_get_wakeup_cause());
+```
+
+ESP-IDF solicita el sueño ligero de forma explícita. Zephyr bloquea el hilo y deja la decisión a la política de energía activada en [light.conf](proyectos/p6_consumo/zephyr/light.conf).
+
+<!-- Notas: Compilar con LIGHT_SLEEP=ON en ESP-IDF y EXTRA_CONF_FILE=light.conf en Zephyr. Un contador creciente demuestra continuidad. Para identificar el modo físico hay que contrastar causa de despertar y consumo. -->
+
+---
+
+## El sueño profundo reinicia el programa
+
+**Bloque 4 · Consumo energético · P6**
 
 En ambos proyectos se espera un segundo después del arranque y se programa el despertar cinco segundos más tarde.
 
@@ -331,60 +452,41 @@ Los dos usan `esp_sleep_enable_timer_wakeup`. Zephyr ofrece `sys_poweroff()` par
 
 ---
 
-## 4 · P6 · El sueño ligero conserva el contador
+## El consumo se compara por ciclo completo
 
-La variante ligera permite observar las reanudaciones sin volver a iniciar el programa.
+**Bloque 4 · Consumo energético · P6**
 
-**ESP-IDF** · [P6 / main.c · L14–15](proyectos/p6_consumo/espidf/main/main.c#L14)
-
-```c
-ESP_ERROR_CHECK(esp_light_sleep_start());
-printf("Reanudación %u, causa=%d\n", i, esp_sleep_get_wakeup_cause());
-```
-
-**Zephyr** · [P6 / main.c · L16–17](proyectos/p6_consumo/zephyr/src/main.c#L16)
-
-```c
-k_sleep(K_SECONDS(5));
-printk("Reanudación %u, causa=%d\n", i, esp_sleep_get_wakeup_cause());
-```
-
-ESP-IDF solicita el sueño ligero de forma explícita. Zephyr bloquea el hilo y deja la decisión a la política de energía activada en [light.conf](proyectos/p6_consumo/zephyr/light.conf).
-
-<!-- Notas: Compilar con LIGHT_SLEEP=ON en ESP-IDF y EXTRA_CONF_FILE=light.conf en Zephyr. Un contador creciente demuestra continuidad. Para identificar el modo físico hay que contrastar causa de despertar y consumo. -->
-
----
-
-## 4 · P6 · El consumo se compara por ciclo completo
-
-**Ensayo propuesto.** Despertar, medir, publicar y volver a dormir con la misma cadencia en las dos versiones.
+**Ensayo propuesto.** Registrar 30 ciclos de P6 por modo. Incluir el arranque o la reanudación, el tiempo activo y los cinco segundos de reposo.
 
 - **ESP-IDF.** Revisar los bloqueos de energía `esp_pm_lock` y detener periféricos que impidan el reposo.
 - **Zephyr.** Distinguir la política del sistema de la suspensión de dispositivos. Usar gestión de energía por dispositivo cuando el controlador la admita.
-- **Instrumentación.** Medir la corriente en el mismo punto de alimentación y marcar con GPIO el inicio y fin de la adquisición.
+- **Instrumentación.** Medir la corriente en el mismo punto de alimentación y separar las fases de actividad y reposo.
 
-**Carga por ciclo ≈ suma de corriente × duración de cada fase.** Dividir por la duración total para obtener la corriente media.
+**Conclusión del bloque.** El sueño profundo obliga a reiniciar. Para saber si compensa, hay que sumar la carga de todas las fases y dividirla por la duración del ciclo. El resultado es la corriente media.
 
 <!-- Notas: Mantener iguales tensión, radio, LED, consola y periodo. Registrar al menos 30 ciclos, incluidos arranque y reconexión si los hay. Con mA y segundos se obtienen mC. Un sueño más profundo puede gastar más por ciclo si la inicialización es larga. Comprobar también cuántas muestras llegan a tiempo. -->
 
 ---
 
-## 5 · P7 · ¿Dónde se guarda la nueva imagen?
+## Bloque 5. Actualizaciones remotas y recuperación
 
-| Decisión | ESP-IDF | Zephyr con MCUboot |
-|---|---|---|
-| Distribución de flash | [Tabla CSV](proyectos/p7_ota/espidf/partitions.csv) con factory, ota_0, ota_1 y otadata | Particiones de Devicetree para el cargador y las áreas primaria y secundaria |
-| Formato y versión | Binario de aplicación ESP con versión en `esp_app_desc_t` | Imagen con cabecera, versión y metadatos de validación que prepara `imgtool` |
-| Transferencia | `esp_https_ota` descarga por HTTPS y escribe en el área de actualización | MCUmgr recibe la imagen por SMP sobre BLE y la escribe en el área secundaria |
-| Arranque | El cargador selecciona la partición según otadata | [MCUboot](proyectos/p7_ota/zephyr/sysbuild.conf) intercambia las imágenes por movimiento |
+**P7 · ¿Cómo evitamos perder el nodo si instalamos una versión defectuosa?**
 
-**Antes de actualizar**, comprobar que la imagen firmada cabe en el espacio útil y que la estrategia admite reversión.
+Una actualización OTA transmite el firmware por radio. El cargador de arranque decide qué imagen ejecutar y la aplicación comprueba si puede prestar servicio.
 
-<!-- Notas: ESP-IDF conserva además una aplicación de fábrica. En Zephyr se puede integrar MCUboot mediante sysbuild. Reservar espacio para los metadatos y, según el modo de intercambio, el área auxiliar. MCUmgr gestiona la transferencia y MCUboot controla el arranque. Un diseño de sobrescritura sin copia recuperable no permite este ensayo de reversión. -->
+1. **v1 funciona.** Se instala por USB junto con el cargador.
+2. **v2 supera la prueba.** Se recibe por radio, arranca y confirma que la comunicación funciona.
+3. **v3 falla a propósito.** Si la recuperación funciona, el siguiente arranque devuelve el nodo a v2.
+
+En **ESP-IDF** el nodo descarga la imagen por HTTPS. En **Zephyr** un cliente Bluetooth LE se la envía por MCUmgr y MCUboot gestiona el arranque.
+
+<!-- Notas: Distinguir transferencia, arranque y confirmación. La secuencia describe el ensayo previsto. Se han compilado las tres versiones de ambas plataformas. La reversión física sigue pendiente. -->
 
 ---
 
-## 5 · P7 · ¿Quién inicia la actualización?
+## ¿Quién inicia la actualización?
+
+**Bloque 5 · Actualizaciones OTA · P7**
 
 Ambas versiones reciben un firmware por radio y conservan la imagen anterior durante la prueba.
 
@@ -410,7 +512,26 @@ En ESP-IDF, al introducir `u`, el nodo descarga el binario por HTTPS. En Zephyr,
 
 ---
 
-## 5 · P7 · ¿Quién decide si se conserva la imagen?
+## ¿Dónde se guarda la nueva imagen?
+
+**Bloque 5 · Actualizaciones OTA · P7**
+
+| Decisión | ESP-IDF | Zephyr con MCUboot |
+|---|---|---|
+| Distribución de flash | [Tabla CSV](proyectos/p7_ota/espidf/partitions.csv) con factory, ota_0, ota_1 y otadata | Particiones de Devicetree para el cargador y las áreas primaria y secundaria |
+| Formato y versión | Binario de aplicación ESP con versión en `esp_app_desc_t` | Imagen con cabecera, versión y metadatos de validación que prepara `imgtool` |
+| Transferencia | `esp_https_ota` descarga por HTTPS y escribe en el área de actualización | MCUmgr recibe la imagen por SMP sobre BLE y la escribe en el área secundaria |
+| Arranque | El cargador selecciona la partición según otadata | [MCUboot](proyectos/p7_ota/zephyr/sysbuild.conf) intercambia las imágenes por movimiento |
+
+**Antes de actualizar**, comprobar que la imagen firmada cabe en el espacio útil y que la estrategia admite reversión.
+
+<!-- Notas: ESP-IDF conserva además una aplicación de fábrica. En Zephyr se puede integrar MCUboot mediante sysbuild. Reservar espacio para los metadatos y, según el modo de intercambio, el área auxiliar. MCUmgr gestiona la transferencia y MCUboot controla el arranque. Un diseño de sobrescritura sin copia recuperable no permite este ensayo de reversión. -->
+
+---
+
+## ¿Quién decide si se conserva la imagen?
+
+**Bloque 5 · Actualizaciones OTA · P7**
 
 La v2 confirma el arranque si funciona la comunicación. La v3 simula un fallo antes de confirmar. El resultado esperado tras reiniciar es volver a la v2.
 
@@ -443,13 +564,17 @@ ESP-IDF marca la imagen como inválida antes del reinicio. En Zephyr, MCUboot re
 
 ---
 
-## 5 · P7 · ¿Qué protege cada laboratorio?
+## ¿Qué protege cada laboratorio?
+
+**Bloque 5 · Actualizaciones OTA · P7**
 
 | Control | ESP-IDF | Zephyr |
 |---|---|---|
 | Conexión | HTTPS valida el certificado del servidor | El servicio BLE de laboratorio admite conexiones sin emparejamiento |
 | Imagen | La aplicación comprueba el proyecto y rechaza la misma versión | MCUboot verifica la firma ECDSA P-256 |
 | Recuperación | El cargador permite descartar una imagen pendiente | El intercambio de prueba permite restaurar la imagen anterior |
+
+**Conclusión del bloque.** HTTPS permite comprobar con qué servidor se conecta el nodo. La firma permite comprobar quién autorizó la imagen. Son controles complementarios.
 
 **Evidencia.** Se verificaron las firmas de las tres imágenes Zephyr con `imgtool verify`. Queda por comprobar la recuperación en placa siguiendo la [guía de P7](proyectos/p7_ota/README.md).
 
