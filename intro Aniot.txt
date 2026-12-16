@@ -1,0 +1,215 @@
+﻿1. Introducción
+
+En los últimos años, el crecimiento del Internet de las Cosas (IoT) ha impulsado el desarrollo de sistemas embebidos cada vez más complejos, capaces de gestionar múltiples tareas, procesar información procedente de sensores, comunicarse con otros dispositivos y operar bajo importantes restricciones de consumo energético y recursos hardware. Los sistemas operativos de tiempo real (RTOS, Real-Time Operating Systems) desempeñan un papel fundamental, ya que permiten organizar y coordinar la ejecución de diferentes procesos.
+Entre las soluciones más utilizadas en el desarrollo de dispositivos embebidos destaca FreeRTOS, especialmente gracias a su integración con ESP-IDF (Espressif IoT Development Framework) para la familia de microcontroladores ESP32. Su reducido tamaño, bajo consumo de recursos, facilidad de integración y disponibilidad de herramientas de desarrollo lo han convertido en una opción ampliamente adoptada en proyectos IoT. Sin embargo, a medida que los sistemas aumentan en complejidad y requieren mayor portabilidad, escalabilidad, seguridad y capacidad de mantenimiento, pueden aparecer ciertas limitaciones relacionadas con la dependencia del fabricante, la gestión de periféricos y la ausencia de un modelo unificado para la configuración.
+Ante estas necesidades, han surgido y evolucionado diferentes alternativas que buscan ofrecer entornos de desarrollo más completos y flexibles. Entre ellas destacan Zephyr RTOS y Apache NuttX, que proporcionan arquitecturas modulares, soporte para múltiples plataformas hardware y ecosistemas de desarrollo orientados a aplicaciones embebidas de nueva generación. Estas soluciones permiten abordar proyectos con requisitos más exigentes, facilitando la reutilización del código y la integración de diferentes componentes hardware y software.
+Se abordará de manera práctica el ciclo completo de desarrollo y operación de un nodo IoT utilizando Zephyr sobre hardware ESP32. Para ello, se estudiarán aspectos fundamentales como la configuración del entorno de desarrollo, la compilación, la programación y depuración del dispositivo, la gestión de concurrencia y temporizadores, la comunicación mediante buses serie como I2C, la adquisición de datos de sensores, las estrategias de ahorro energético y los mecanismos de actualización remota de firmware (OTA).
+Finalmente, se pretende valorar las ventajas y limitaciones que presenta Zephyr frente al entorno tradicional FreeRTOS/ESP-IDF, identificando en qué escenarios resulta más conveniente cada alternativa. De esta manera, el estudio busca proporcionar una visión técnica y práctica de las posibilidades que ofrecen los RTOS modernos para el diseño y desarrollo de nodos IoT, considerando aspectos como la portabilidad, la modularidad, la escalabilidad, la eficiencia energética y la mantenibilidad del software.
+2. Justificación de la elección de Zephyr RTOS
+2.1. ¿Por qué Zephyr frente a otros RTOS?
+La elección de Zephyr RTOS se fundamenta en que ofrece un equilibrio entre las capacidades de un sistema operativo embebido tradicional y las necesidades de los dispositivos IoT modernos. A diferencia de soluciones más ligeras, centradas principalmente en la planificación de tareas, Zephyr proporciona un ecosistema completo que integra controladores, gestión de dispositivos, conectividad, seguridad, herramientas de compilación y mecanismos de actualización de firmware.
+Aunque existen otras alternativas como Apache NuttX o RT-Thread, Zephyr destaca especialmente por los siguientes aspectos:
+1. Respaldo industrial y desarrollo abierto
+Zephyr es un proyecto de código abierto bajo el paraguas de la Linux Foundation. Cuenta con la participación de empresas y fabricantes del sector tecnológico, lo que favorece su evolución, mantenimiento y adaptación a diferentes plataformas hardware.
+Su desarrollo se realiza mediante una comunidad abierta, con revisiones de código, pruebas automatizadas y una evolución continua del proyecto.
+2. Portabilidad entre diferentes arquitecturas
+Uno de sus principales puntos fuertes es la capacidad de funcionar sobre diferentes arquitecturas de microcontroladores y procesadores. Entre ellas destacan ARM Cortex-M, RISC-V, x86 y Xtensa.
+Esto permite desarrollar aplicaciones que pueden trasladarse entre diferentes placas y fabricantes sin tener que modificar completamente la lógica del programa.
+Por ejemplo, una aplicación IoT desarrollada para una placa basada en ARM Cortex-M puede adaptarse a otra plataforma compatible con Zephyr modificando principalmente la configuración del hardware y los controladores necesarios.
+3. Arquitectura modular y escalable
+Zephyr utiliza una arquitectura modular en la que se habilitan únicamente los componentes necesarios para cada aplicación. Esto permite controlar el consumo de memoria Flash y RAM, algo especialmente importante en dispositivos embebidos.
+Además, dispone de diferentes subsistemas integrados para gestionar comunicaciones, sensores, almacenamiento, conectividad Bluetooth, redes IP y seguridad.
+4. Configuración unificada mediante Kconfig y Devicetree
+Esta es una de las diferencias más importantes respecto a los entornos tradicionales basados exclusivamente en SDK de fabricantes.
+Zephyr separa dos conceptos:
+* Kconfig: permite seleccionar y configurar las funcionalidades del sistema operativo, como los controladores, protocolos, servicios y características del kernel.
+* Devicetree: describe los componentes físicos de la placa, sus conexiones, periféricos, direcciones y asignación de pines.
+Esta separación facilita la reutilización del código y reduce la dependencia de una plataforma hardware concreta.
+5. Ecosistema completo para aplicaciones IoT
+Zephyr incorpora herramientas y subsistemas que permiten desarrollar un nodo IoT durante todo su ciclo de vida:
+* Gestión de tareas, sincronización y comunicación entre hilos.
+* Controladores para GPIO, I2C, SPI, UART y ADC.
+* Gestión energética y modos de bajo consumo.
+* Conectividad Bluetooth LE, Wi-Fi y protocolos de red.
+* Sistemas de registro, depuración y monitorización.
+* Actualizaciones de firmware mediante MCUboot y MCUmgr.
+* Funcionalidades criptográficas y mecanismos de seguridad.
+2.2. Comparativa con otros RTOS alternativos
+Para justificar mejor la selección, resulta interesante comparar las principales alternativas existentes:
+---------------------------------------------
+| |Característica | |Zephyr RTOS | |Apache NuttX | |RT-Thread | |FreeRTOS |
+---------------------------------------------
+| |Código abierto | |Sí | |Sí | |Sí | |Sí |
+---------------------------------------------
+| |Portabilidad | |Muy alta | |Alta | |Alta | |Alta |
+---------------------------------------------
+| |Arquitectura modular | |Sí | |Sí | |Sí | |Sí |
+---------------------------------------------
+| |Gestión de dispositivos | |Modelo unificado de drivers | |Modelo de dispositivos | |Modelo de dispositivos | |Depende de la plataforma y extensiones |
+---------------------------------------------
+| |Configuración | |Kconfig y Devicetree | |Configuración mediante Kconfig y configuración propia | |Herramientas de configuración propias | |Principalmente configuración del proyecto |
+---------------------------------------------
+| |Conectividad IoT | |Amplia integración | |Disponible mediante componentes | |Amplia mediante componentes | |Depende de bibliotecas adicionales |
+---------------------------------------------
+| |Actualizaciones OTA | |MCUboot y MCUmgr | |Mediante componentes adicionales | |Disponible mediante componentes | |Depende de la implementación |
+---------------------------------------------
+| |Ecosistema | |Amplio y orientado a múltiples arquitecturas | |Orientado a sistemas embebidos | |Amplio ecosistema de componentes | |Muy extendido y ligero |
+
+De esta comparativa se puede concluir que FreeRTOS sigue siendo una excelente alternativa para aplicaciones que necesitan un kernel ligero y una integración directa con el hardware del fabricante. Sin embargo, Zephyr resulta especialmente interesante cuando se busca desarrollar aplicaciones más complejas, portables y con una mayor integración de servicios.
+Apache NuttX también constituye una alternativa relevante, especialmente cuando se necesitan características de tipo POSIX y una estructura más próxima a la de un sistema operativo tradicional. Por su parte, RT-Thread destaca por su ecosistema de componentes y herramientas.
+Por tanto, se selecciona Zephyr porque permite estudiar no solamente un kernel de tiempo real, sino también una plataforma completa para el desarrollo de dispositivos IoT, integrando en un mismo entorno la gestión del hardware, la concurrencia, la conectividad, la eficiencia energética y la seguridad.
+3. Equivalencias entre las prácticas de ESP-IDF y Zephyr RTOS
+Una vez justificada la elección de Zephyr, es importante establecer una relación entre las prácticas realizadas durante el curso ESP-IDF y las funcionalidades equivalentes que ofrece Zephyr.
+El objetivo es trasladar los conocimientos adquiridos sobre programación de sistemas embebidos a un entorno diferente, identificando qué herramientas, bibliotecas y mecanismos proporciona Zephyr para resolver los mismos problemas.
+Hay que tener en cuenta que las equivalencias no siempre son directas: ESP-IDF proporciona APIs específicas de Espressif, mientras que Zephyr utiliza interfaces más generales para facilitar la portabilidad entre fabricantes.
+3.1. Tabla de equivalencias ESP-IDF / Zephyr
+La siguiente tabla relaciona los contenidos de las prácticas del curso con sus correspondientes herramientas y subsistemas en Zephyr.
+---------------------------------------------
+| |Práctica | |Contenido | |ESP-IDF | |Equivalente en Zephyr |
+---------------------------------------------
+| |P1 | |GPIO | |driver/gpio.h | |GPIO API (gpio.h) |
+---------------------------------------------
+| |P1b | |Depuración y registros | |ESP_LOGI, ESP_LOGE, JTAG, OpenOCD | |Logging (LOG_INF, LOG_ERR), Shell, JTAG y OpenOCD |
+---------------------------------------------
+| |P1b | |Medición de rendimiento | |esp_timer_get_time() | |k_cycle_get_32(), k_uptime_get() |
+---------------------------------------------
+| |P2 | |Temporizadores | |esp_timer y FreeRTOS Timers | |k_timer y k_work_delayable |
+---------------------------------------------
+| |P2 | |Entorno de compilación | |CMake, Ninja, idf.py, menuconfig | |CMake, Ninja, west, Kconfig |
+---------------------------------------------
+| |P3 | |Tareas e hilos | |FreeRTOS Tasks (xTaskCreate) | |Threads (k_thread_create) |
+---------------------------------------------
+| |P3 | |Sincronización | |Semáforos, mutex y colas de FreeRTOS | |k_sem, k_mutex, k_msgq |
+---------------------------------------------
+| |P3 | |Eventos | |FreeRTOS Event Groups | |k_event |
+---------------------------------------------
+| |P4 | |Comunicación I2C | |Driver I2C de ESP-IDF | |I2C API (i2c.h) |
+---------------------------------------------
+| |P5 | |Conversión analógica-digital | |ADC One-shot / Continuous | |ADC API (adc.h) |
+---------------------------------------------
+| |P6 | |Modos de consumo | |esp_pm, Light Sleep y Deep Sleep | |Power Management (pm) |
+---------------------------------------------
+| |P7 | |Actualizaciones OTA | |esp_https_ota, esp_ota_ops | |MCUboot, MCUmgr y Flash API |
+---------------------------------------------
+| |P8 | |Arranque seguro | |Secure Boot V2 | |MCUboot y mecanismos de arranque seguro compatibles con la plataforma |
+---------------------------------------------
+| |P8 | |Cifrado de memoria Flash | |Flash Encryption | |PSA Crypto y mecanismos de cifrado compatibles con el hardware |
+
+Esta tabla constituye una referencia inicial para organizar la parte práctica del trabajo. A continuación, se detallan las principales equivalencias y las diferencias que conviene investigar.
+3.2. Análisis de las equivalencias por bloques
+Bloque 1. Entorno de desarrollo, GPIO y depuración
+En ESP-IDF se utilizan herramientas como idf.py, CMake y el sistema de configuración menuconfig para gestionar los proyectos.
+En Zephyr se utiliza West, una herramienta que permite gestionar el código fuente, las dependencias, la compilación y la programación de los dispositivos.
+Las principales equivalencias son:
+* ESP-IDF idf.py build → Zephyr west build.
+* ESP-IDF idf.py flash → Zephyr west flash.
+* ESP-IDF menuconfig → Configuración mediante Kconfig.
+* ESP-IDF GPIO Driver → Zephyr GPIO API.
+* ESP-IDF Logging → Zephyr Logging.
+En cuanto a la depuración, ambos entornos permiten utilizar herramientas como JTAG y OpenOCD, aunque su configuración depende de la placa y del soporte disponible.
+Aspecto interesante para investigar: comprobar cómo cambia la configuración de los pines GPIO cuando se utiliza Devicetree en lugar de configurar directamente los periféricos mediante las APIs de ESP-IDF.
+Bloque 2. Temporizadores, tareas y eventos
+ESP-IDF utiliza FreeRTOS como núcleo para gestionar la concurrencia. Esto permite crear tareas independientes, utilizar temporizadores y establecer mecanismos de sincronización.
+Zephyr proporciona funcionalidades equivalentes mediante su propio kernel.
+---------------------------------------------
+| |Funcionalidad | |ESP-IDF / FreeRTOS | |Zephyr |
+---------------------------------------------
+| |Crear tareas | |xTaskCreate() | |k_thread_create() |
+---------------------------------------------
+| |Eliminar tareas | |vTaskDelete() | |k_thread_abort() |
+---------------------------------------------
+| |Retardos | |vTaskDelay() | |k_sleep() |
+---------------------------------------------
+| |Semáforos | |xSemaphoreCreateBinary() | |k_sem_init() |
+---------------------------------------------
+| |Mutex | |xSemaphoreCreateMutex() | |k_mutex_init() |
+---------------------------------------------
+| |Colas | |xQueueCreate() | |k_msgq_init() |
+---------------------------------------------
+| |Eventos | |Event Groups | |k_event |
+---------------------------------------------
+| |Temporizadores | |Software Timers | |k_timer |
+Este bloque es especialmente interesante porque permite comparar directamente los dos modelos de concurrencia.
+Mientras que ESP-IDF utiliza las funcionalidades de FreeRTOS, Zephyr incorpora su propio sistema de planificación de hilos, sincronización y comunicación entre tareas.
+Bloque 3. Comunicación I2C y adquisición analógica
+En ESP-IDF, la comunicación con sensores mediante I2C se realiza utilizando los controladores específicos proporcionados por Espressif.
+Zephyr ofrece una API de I2C independiente del fabricante, que permite utilizar diferentes controladores mediante una interfaz común.
+Algo similar sucede con el ADC:
+* ESP-IDF utiliza los controladores ADC One-shot y ADC Continuous.
+* Zephyr proporciona una API ADC común para acceder a los conversores analógico-digitales disponibles en cada plataforma.
+Una ventaja importante de Zephyr es que también incorpora un subsistema de sensores que permite acceder a determinados sensores mediante controladores estandarizados.
+Aspecto interesante para investigar: realizar una lectura de un sensor I2C y una conversión ADC en ambos entornos, comparando la configuración del periférico, la inicialización y la obtención de datos.
+Bloque 4. Gestión energética
+ESP-IDF dispone de mecanismos específicos para gestionar el consumo energético del ESP32, como Light Sleep, Deep Sleep y Dynamic Frequency Scaling.
+Zephyr proporciona un subsistema de gestión energética que permite controlar los estados de bajo consumo del procesador y de los dispositivos periféricos.
+Entre sus funcionalidades destacan:
+* Gestión de estados de energía del sistema.
+* Suspensión y reanudación de dispositivos.
+* Gestión energética durante los periodos de inactividad.
+* Escalado de frecuencia del procesador cuando está soportado.
+La diferencia principal es que ESP-IDF está especialmente optimizado para las características de los microcontroladores Espressif, mientras que Zephyr busca proporcionar mecanismos de gestión energética comunes para diferentes plataformas.
+Bloque 5. Actualizaciones OTA
+ESP-IDF incorpora herramientas específicas para actualizar remotamente el firmware mediante esp_https_ota y esp_ota_ops.
+En Zephyr, esta funcionalidad se puede implementar mediante dos componentes principales:
+* MCUboot: bootloader que permite gestionar imágenes de firmware, comprobar su integridad y autenticidad y realizar actualizaciones con mecanismos de recuperación.
+* MCUmgr: sistema de gestión remota que permite intercambiar información con el dispositivo y gestionar operaciones como las actualizaciones de firmware mediante diferentes transportes.
+Esto permite desarrollar un mecanismo de actualización remota independiente de las APIs específicas de ESP-IDF.
+Bloque 6. Arranque seguro y cifrado
+En la última práctica se trabaja con dos mecanismos fundamentales para proteger los dispositivos IoT:
+* Secure Boot: garantiza que el firmware ejecutado procede de una fuente autorizada y que no ha sido modificado.
+* Flash Encryption: protege la información almacenada en la memoria Flash frente a accesos no autorizados.
+ESP-IDF dispone de implementaciones específicas para los microcontroladores ESP32, como Secure Boot V2 y Flash Encryption, dependiendo del modelo de chip.
+En Zephyr, MCUboot permite verificar imágenes firmadas antes de ejecutarlas. Además, el ecosistema proporciona herramientas criptográficas y mecanismos de integración con soluciones de seguridad como Trusted Firmware-M.
+Es importante señalar que MCUboot no sustituye automáticamente todas las funciones de seguridad hardware de ESP-IDF. La disponibilidad de cifrado de Flash y arranque seguro depende del microcontrolador y de su integración con Zephyr.
+4. Conclusión de la elección tecnológica
+La elección de Zephyr RTOS permite abordar las mismas problemáticas estudiadas durante el curso desde una perspectiva diferente, pasando de un entorno estrechamente integrado con el fabricante del microcontrolador a una plataforma diseñada para facilitar la portabilidad y la modularidad.
+La comparación entre ESP-IDF y Zephyr permitirá identificar las ventajas e inconvenientes de ambos entornos en aspectos fundamentales del desarrollo IoT, como la gestión de tareas, el acceso a periféricos, el consumo energético, las actualizaciones remotas y la seguridad.
+De esta manera, el trabajo no se limita a estudiar las características teóricas de un RTOS alternativo, sino que busca comprobar experimentalmente su comportamiento y evaluar su utilidad en el desarrollo de un nodo IoT real.
+Bibliografía
+1. Zephyr RTOS
+Estas son las fuentes más importantes para justificar la elección de Zephyr y explicar su arquitectura.
+1. The Linux Foundation. (s. f.). Zephyr Project Documentation. Zephyr Project.
+Documentación oficial de Zephyr(https://docs.zephyrproject.org/latest/?utm_source=chatgpt.com)
+2. Zephyr Project. (s. f.). Introduction to Zephyr.
+Introducción y arquitectura de Zephyr(https://github.com/zephyrproject-rtos/zephyr/blob/main/doc/introduction/index.rst?utm_source=chatgpt.com)
+3. Zephyr Project. (s. f.). The Zephyr Kernel.
+Documentación del Kernel(https://docs.zephyrproject.org/latest/kernel/index.html?utm_source=chatgpt.com)
+4. Zephyr Project. (s. f.). Kconfig - Configuration System.
+Sistema de configuración Kconfig(https://docs.zephyrproject.org/latest/build/kconfig/index.html?utm_source=chatgpt.com)
+5. Zephyr Project. (s. f.). Devicetree Guide.
+Guía de Devicetree(https://docs.zephyrproject.org/latest/build/dts/index.html?utm_source=chatgpt.com)
+6. Zephyr Project. (s. f.). Device Drivers.
+Documentación de drivers(https://docs.zephyrproject.org/latest/hardware/peripherals/index.html?utm_source=chatgpt.com)
+2. ESP-IDF y FreeRTOS
+Estas fuentes permiten estudiar las funcionalidades originales de las prácticas y compararlas con Zephyr.
+7. Espressif Systems. (s. f.). ESP-IDF Programming Guide.
+Documentación oficial ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/?utm_source=chatgpt.com)
+8. Espressif Systems. (s. f.). FreeRTOS (ESP-IDF).
+FreeRTOS en ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/freertos_idf.html?utm_source=chatgpt.com)
+9. Espressif Systems. (s. f.). GPIO API.
+GPIO ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html?utm_source=chatgpt.com)
+10. Espressif Systems. (s. f.). I2C API.
+I2C ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/i2c.html?utm_source=chatgpt.com)
+11. Espressif Systems. (s. f.). Analog to Digital Converter (ADC).
+ADC ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/adc/index.html?utm_source=chatgpt.com)
+12. Espressif Systems. (s. f.). Power Management.
+Gestión energética ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/power_management.html?utm_source=chatgpt.com)
+13. Espressif Systems. (s. f.). OTA Updates.
+Actualizaciones OTA ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/ota.html?utm_source=chatgpt.com)
+14. Espressif Systems. (s. f.). Secure Boot V2.
+Secure Boot ESP-IDF(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/security/secure-boot-v2.html?utm_source=chatgpt.com)
+15. Espressif Systems. (s. f.). Flash Encryption.
+Cifrado de memoria Flash(https://docs.espressif.com/projects/esp-idf/en/stable/esp32/security/flash-encryption.html?utm_source=chatgpt.com)
+3. Actualizaciones OTA y seguridad en Zephyr
+16. MCUboot. (s. f.). MCUboot Documentation.
+Documentación oficial MCUboot(https://docs.mcuboot.com/?utm_source=chatgpt.com)
+17. Zephyr Project. (s. f.). Device Management and MCUmgr.
+Gestión de dispositivos y MCUmg(https://docs.zephyrproject.org/latest/services/device_mgmt/index.html?utm_source=chatgpt.com)
+18. Zephyr Project. (s. f.). Security Services.
+Servicios de seguridad de Zephyr(https://docs.zephyrproject.org/latest/services/security/index.html?utm_source=chatgpt.com)
+4. Otros RTOS alternativos
+Estas fuentes son útiles para la parte comparativa, donde explicáis por qué Zephyr es una alternativa interesante frente a otros sistemas operativos.
+19. Apache Software Foundation. (s. f.). Apache NuttX Documentation.
+Documentación oficial Apache NuttX(https://nuttx.apache.org/docs/latest/index.html?utm_source=chatgpt.com)
+20. Apache Software Foundation. (s. f.). About Apache NuttX.
+Características y arquitectura de NuttX(https://nuttx.apache.org/docs/latest/introduction/about.html?utm_source=chatgpt.com)

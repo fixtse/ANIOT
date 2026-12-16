@@ -1,0 +1,6 @@
+mainmenu "ANIOT OTA"
+config ANIOT_FAIL_TRIAL
+    bool "Simulate self-test failure on trial boot"
+    default n
+
+source "Kconfig.zephyr"

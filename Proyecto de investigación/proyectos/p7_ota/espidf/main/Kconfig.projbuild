@@ -1,0 +1,14 @@
+menu "ANIOT OTA"
+config ANIOT_SSID
+    string "SSID"
+    default ""
+config ANIOT_PASSWORD
+    string "WiFi password"
+    default ""
+config ANIOT_URL
+    string "HTTPS URL of the application binary"
+    default ""
+config ANIOT_FAIL_TRIAL
+    bool "Simulate self-test failure on trial boot"
+    default n
+endmenu

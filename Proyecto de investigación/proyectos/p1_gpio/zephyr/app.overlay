@@ -1,0 +1,7 @@
+/ {
+    aliases { led0 = &externo; };
+    leds {
+        compatible = "gpio-leds";
+        externo: led_0 { gpios = <&gpio0 25 GPIO_ACTIVE_HIGH>; };
+    };
+};
